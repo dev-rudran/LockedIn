@@ -61,133 +61,125 @@ label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px;font-fam
 #toast.on{transform:translateX(-50%) translateY(0)}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:10px 6px;text-align:left;border-bottom:1px solid var(--stroke)}th{font:600 11px 'JetBrains Mono';color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
 .fade{animation:fade .45s var(--ease)}@keyframes fade{from{opacity:0;transform:translateY(12px)}}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.three{grid-template-columns:1fr 1fr 1fr;gap:10px}.login{max-width:440px;margin:4vh auto 0}.vrow{padding:10px 0;border-top:1px solid var(--stroke)}.scroll{overflow-x:auto}
+.big{font-size:clamp(24px,6vw,34px)}.stats .big{margin-top:8px}
+@media(max-width:640px){.wrap{padding:16px 14px 60px}header{margin-bottom:20px}.brand{font-size:13px}.pill{padding:6px 10px;font-size:12px}.card{padding:16px;border-radius:18px}
+ .three{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr);gap:8px}.stats .card{padding:12px}.stats .big{font-size:17px}.stats .tag{font-size:9px}
+ h2{font-size:17px}button{padding:13px 16px}.row>button{flex:1}td,th{padding:8px 4px}input,select{font-size:16px}}
 </style>
 </head>
 <body>
 <div class="ambient"><div class="orb a"></div><div class="orb b"></div><div class="orb c"></div><div class="gridlines"></div></div>
-<div class="wrap"><header id="hdr"></header><main id="app"></main></div>
+<div class="wrap"><header id="hdr"></header><main id="app"><p class="muted">Loading…</p></main></div>
 <div id="toast"></div>
 <script>
-const KEY='lockedin_v1', DAY=864e5;
-const USERS=[
- {id:'morant',name:'Morant',color:'linear-gradient(135deg,#d6ff3f,#00e68c)'},
- {id:'gideon',name:'Gideon',color:'linear-gradient(135deg,#8b7cff,#5ee6ff)'},
- {id:'hobbs',name:'Hobbs',color:'linear-gradient(135deg,#ff6a2b,#ffc53f)'},
- {id:'admin',name:'Admin',color:'linear-gradient(135deg,#ff5e8a,#8b7cff)',admin:true}];
 const GOALS={STEPS:['Daily steps','steps'],WORKOUTS:['Workouts','sessions'],CODING:['Coding hours','hrs'],STUDY:['Study hours','hrs']};
-const fresh=()=>({clock:0,me:null,wallets:{morant:30,gideon:30,hobbs:30},challenges:[],feed:[{t:Date.now(),m:'Demo reset · everyone starts with €30.00'}]});
-let S=JSON.parse(localStorage.getItem(KEY)||'null')||fresh();
-const save=()=>{localStorage.setItem(KEY,JSON.stringify(S));render()};
-const now=()=>Date.now()+S.clock*DAY;
-const U=id=>USERS.find(u=>u.id===id);
+const COLORS={morant:'linear-gradient(135deg,#d6ff3f,#00e68c)',gideon:'linear-gradient(135deg,#8b7cff,#5ee6ff)',hobbs:'linear-gradient(135deg,#ff6a2b,#ffc53f)',admin:'linear-gradient(135deg,#ff5e8a,#8b7cff)'};
+let API='',S=null,view={p:'home'},busy=false,tok=localStorage.getItem('li_tok');
+const $=i=>document.getElementById(i);
 const eur=n=>'€'+(+n).toFixed(2);
-const me=()=>U(S.me);
-const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2200)};
-const log=m=>S.feed.unshift({t:now(),m});
-const dayIdx=c=>Math.min(c.days,Math.floor((now()-c.start)/DAY)+1);
-const status=c=>c.settled?'COMPLETED':now()<c.start?'UPCOMING':now()>=c.start+c.days*DAY?'ENDED':'ACTIVE';
-const code=()=>Math.random().toString(36).slice(2,8).toUpperCase();
-const esc=s=>String(s).replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]));
-const av=u=>`<div class="av" style="background:${u.color}">${u.name[0]}</div>`;
-let view={p:'home'};
+const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const U=id=>S.users.find(u=>u.id===id)||{id,name:id};
+const av=(id,sm)=>`<div class="av${sm?' s':''}" style="background:${COLORS[id]||COLORS.admin}">${esc(U(id).name[0])}</div>`;
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2400)};
 const go=(p,x={})=>{view={p,...x};render();scrollTo(0,0)};
 
-// a participant succeeds when they have a verified log meeting target on every day
-function okDays(c,uid){const p=c.parts[uid];return Object.values(p.logs).filter(l=>l.v>=c.target&&l.ok).length}
-function settle(c){
- const ids=Object.keys(c.parts), win=ids.filter(id=>okDays(c,id)>=c.days), pot=c.stake*ids.length;
- c.settled=true;c.result={};
- if(!win.length){ids.forEach(id=>{S.wallets[id]+=c.stake;c.result[id]=c.stake});log(`“${c.title}” ended — nobody made it, stakes refunded`)}
- else if(c.mode==='WTA'&&win.length<ids.length){const share=pot/win.length;win.forEach(id=>{S.wallets[id]+=share;c.result[id]=share});log(`“${c.title}” settled — ${win.map(i=>U(i).name).join(', ')} take ${eur(pot)}`)}
- else{const share=pot/win.length;win.forEach(id=>{S.wallets[id]+=share;c.result[id]=share});log(win.length===ids.length?`“${c.title}” — everyone made it, stakes returned`:`“${c.title}” settled — ${win.map(i=>U(i).name).join(' & ')} split ${eur(pot)}`)}
- ids.forEach(id=>c.result[id]??=0);
-}
+async function req(path,body){
+ const r=await fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(tok?{Authorization:'Bearer '+tok}:{})},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({error:'Server error'}));
+ if(r.status===401&&path!=='/login'){tok=null;localStorage.removeItem('li_tok');S=null;render();throw new Error(j.error)}
+ if(!r.ok)throw new Error(j.error||'Request failed');return j}
+async function refresh(){try{S=await req('/state');render()}catch(e){if(tok)offline(e)}}
+async function act(a,msg){if(busy)return;busy=true;try{const j=await req('/a',a);S=j.state;if(msg)toast(msg);render();return j.result}catch(e){toast(e.message)}finally{busy=false}}
+function offline(e){$('app').innerHTML=`<div class="card fade"><h2>Can't reach the server</h2><p class="muted">${esc(e.message||'')} — the demo server may be offline. Try again in a minute.</p><button style="margin-top:14px" onclick="location.reload()">Retry</button></div>`}
 
-function header(){
- const u=me();
- document.getElementById('hdr').innerHTML=`<div class="brand" onclick="go('home')"><div class="mark"><img src="../presentation/assets/logo.png" onerror="this.remove()"></div>LOCKEDIN<span class="tag">&nbsp;prototype</span></div>
- <div class="row">${S.clock?`<span class="pill mono">Demo clock +${S.clock}d</span>`:''}${u?`${u.admin?'':`<span class="pill">Wallet <span class="wallet">${eur(S.wallets[u.id])}</span></span>`}<span class="pill">${u.name}</span><button class="ghost sm" onclick="S.me=null;save();go('home')">Switch user</button>`:''}</div>`;
-}
+async function doLogin(ev){ev.preventDefault();const b=$('lb');b.disabled=true;
+ try{const j=await req('/login',{username:$('lu').value,password:$('lpw').value});tok=j.token;localStorage.setItem('li_tok',tok);await refresh();go('home')}
+ catch(e){toast(e.message)}finally{b.disabled=false}}
+async function logout(){try{await req('/logout',{})}catch(e){}tok=null;localStorage.removeItem('li_tok');S=null;render()}
 
-function login(){return `<section class="fade"><p class="tag">Stake it · Prove it · Win it</p><h1 style="margin:10px 0 14px">Put money on your <span class="hl">goals.</span></h1>
- <p class="muted" style="max-width:560px;margin-bottom:30px">Demo mode — pick a test account. Every player starts with <b class="wallet">€30.00</b> in demo credits. Admin can reset everything between demos.</p>
- <div class="grid g3">${USERS.map(u=>`<div class="card user" onclick="S.me='${u.id}';save();go('home')">${av(u)}<div><h3>${u.name}</h3><p class="faint mono" style="font-size:12px;margin-top:4px">${u.admin?'Reset · time travel · settle':eur(S.wallets[u.id])+' balance'}</p></div></div>`).join('')}</div></section>`}
+function header(){const u=S?.me;
+ $('hdr').innerHTML=`<div class="brand" onclick="go('home')"><div class="mark"><img src="../presentation/assets/logo.png" onerror="this.remove()"></div>LOCKEDIN</div>
+ <div class="row">${S&&S.clock?`<span class="pill mono">+${S.clock}d</span>`:''}${u?`${u.admin?'':`<span class="pill">Wallet <span class="wallet">${eur(S.wallets[u.id])}</span></span>`}<span class="pill">${esc(u.name)}</span><button class="ghost sm" onclick="logout()">Log out</button>`:''}</div>`}
 
-function chCard(c){const st=status(c),n=Object.keys(c.parts).length,mine=c.parts[S.me];
- const cls={ACTIVE:'c-act',UPCOMING:'c-up',ENDED:'c-fail',COMPLETED:'c-done'}[st];
- return `<div class="card ch fade" onclick="go('ch',{id:'${c.id}'})"><div class="row between"><span class="chip ${cls}">${st}</span><span class="mono faint" style="font-size:12px">#${c.code}</span></div>
+function login(){return `<section class="fade login"><p class="tag">Stake it · Prove it · Win it</p><h1 style="margin:10px 0 14px">Put money on your <span class="hl">goals.</span></h1>
+ <p class="muted" style="margin-bottom:26px">Log in with your demo account. Every player starts with <b class="wallet">€30.00</b> in demo credits.</p>
+ <form class="card" onsubmit="doLogin(event)"><label>Username</label><input id="lu" autocomplete="username" autocapitalize="none" placeholder="morant" required>
+ <label>Password</label><input id="lpw" type="password" autocomplete="current-password" required>
+ <button id="lb" style="width:100%;margin-top:18px">Log in</button></form></section>`}
+
+function chCard(c){const n=Object.keys(c.parts).length,mine=c.parts[S.me.id];
+ const cls={ACTIVE:'c-act',UPCOMING:'c-up',ENDED:'c-fail',COMPLETED:'c-done'}[c.status];
+ return `<div class="card ch fade" onclick="go('ch',{id:'${c.id}'})"><div class="row between"><span class="chip ${cls}">${c.status}</span><span class="mono faint" style="font-size:12px">#${c.code}</span></div>
  <h3 style="margin:14px 0 6px">${esc(c.title)}</h3><p class="muted" style="font-size:13px">${c.target.toLocaleString()} ${GOALS[c.goal][1]}/day · ${c.days} days · ${eur(c.stake)} stake</p>
  <div class="row between" style="margin-top:16px"><span class="big" style="font-size:24px">${eur(c.stake*n)}</span><span class="faint" style="font-size:13px">${n} player${n>1?'s':''}${mine?' · you\'re in':''}</span></div></div>`}
+const feed=n=>`<div class="card feed">${S.feed.slice(0,n).map(f=>`<div>${esc(f.m)}</div>`).join('')}</div>`;
 
-function home(){const u=me();if(u.admin)return admin();
- const mine=S.challenges.filter(c=>c.parts[u.id]),open=S.challenges.filter(c=>!c.parts[u.id]&&status(c)==='UPCOMING');
- const won=S.challenges.reduce((a,c)=>a+(c.result?.[u.id]??0)-(c.settled&&c.parts[u.id]?c.stake:0),0);
- return `<section class="fade"><p class="tag">Dashboard</p><h1 style="margin:8px 0 22px">Hey ${u.name}, stay <span class="hl">locked in.</span></h1>
- <div class="grid g3" style="margin-bottom:24px">
-  <div class="card"><p class="tag">Balance</p><div class="big wallet" style="margin-top:8px">${eur(S.wallets[u.id])}</div></div>
-  <div class="card"><p class="tag">At stake</p><div class="big" style="margin-top:8px">${eur(mine.filter(c=>!c.settled).reduce((a,c)=>a+c.stake,0))}</div></div>
-  <div class="card"><p class="tag">Net won</p><div class="big" style="margin-top:8px;color:${won>=0?'var(--mint)':'var(--pink)'}">${won>=0?'+':''}${eur(won)}</div></div></div>
+function home(){const u=S.me;if(u.admin)return admin();
+ const mine=S.challenges.filter(c=>c.parts[u.id]),open=S.challenges.filter(c=>!c.parts[u.id]&&c.status==='UPCOMING');
+ const net=S.challenges.reduce((a,c)=>a+(c.settled&&c.parts[u.id]?(c.result[u.id]||0)-c.stake:0),0);
+ return `<section class="fade"><p class="tag">Dashboard</p><h1 style="margin:8px 0 22px">Hey ${esc(u.name)}, stay <span class="hl">locked in.</span></h1>
+ <div class="grid g3 stats" style="margin-bottom:24px">
+  <div class="card"><p class="tag">Balance</p><div class="big wallet">${eur(S.wallets[u.id])}</div></div>
+  <div class="card"><p class="tag">At stake</p><div class="big">${eur(mine.filter(c=>!c.settled).reduce((a,c)=>a+c.stake,0))}</div></div>
+  <div class="card"><p class="tag">Net won</p><div class="big" style="color:${net>=0?'var(--mint)':'var(--pink)'}">${net>=0?'+':'−'}${eur(Math.abs(net))}</div></div></div>
  <div class="row" style="margin-bottom:26px"><button onclick="go('new')">+ New challenge</button><button class="ghost" onclick="joinPrompt()">Join with code</button></div>
  <h2>Your challenges</h2><div class="grid g2" style="margin-bottom:28px">${mine.map(chCard).join('')||'<p class="muted">No challenges yet — create one and invite your friends.</p>'}</div>
  ${open.length?`<h2>Open to join</h2><div class="grid g2" style="margin-bottom:28px">${open.map(chCard).join('')}</div>`:''}
- <h2>Activity</h2><div class="card feed">${S.feed.slice(0,8).map(f=>`<div>${esc(f.m)}</div>`).join('')}</div></section>`}
+ <h2>Activity</h2>${feed(8)}</section>`}
 
 function newCh(){return `<section class="fade" style="max-width:560px"><p class="tag">Create</p><h1 style="margin:8px 0 18px">New <span class="hl">challenge</span></h1><div class="card">
  <label>Title</label><input id="t" value="10K steps week">
- <label>Goal</label><select id="g">${Object.entries(GOALS).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select>
- <label>Daily target</label><input id="v" type="number" value="10000">
- <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:10px"><div><label>Stake</label><select id="s">${[5,10,20].map(x=>`<option>${x}</option>`)}</select></div>
+ <label>Goal</label><select id="g" onchange="$('v').value={STEPS:10000,WORKOUTS:1,CODING:2,STUDY:2}[this.value]">${Object.entries(GOALS).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select>
+ <label>Daily target</label><input id="v" type="number" inputmode="numeric" value="10000">
+ <div class="grid three"><div><label>Stake</label><select id="s">${[5,10,20].map(x=>`<option value="${x}">€${x}</option>`)}</select></div>
  <div><label>Days</label><select id="d">${[3,7,14,30].map(x=>`<option ${x==7?'selected':''}>${x}</option>`)}</select></div>
  <div><label>Payout</label><select id="m"><option value="SPLIT">Split pot</option><option value="WTA">Winners take all</option></select></div></div>
  <p class="faint" style="font-size:13px;margin:16px 0">Starts tomorrow. Your stake is locked now and returned if everyone succeeds.</p>
  <div class="row"><button onclick="createCh()">Lock stake & create</button><button class="ghost" onclick="go('home')">Cancel</button></div></div></section>`}
+async function createCh(){const r=await act({type:'create',title:$('t').value,goal:$('g').value,target:+$('v').value,stake:+$('s').value,days:+$('d').value,mode:$('m').value});if(r){toast('Created · share code '+r.code);go('ch',{id:r.id})}}
+async function joinPrompt(){const k=(prompt('Invite code')||'').trim();if(!k)return;const r=await act({type:'join',code:k},'Stake locked — you\'re in!');if(r)go('ch',{id:r.id})}
 
-function createCh(){const $=i=>document.getElementById(i).value,stake=+$('s'),u=me();
- if(S.wallets[u.id]<stake)return toast('Not enough credits');
- const start=new Date(now()+DAY);start.setHours(0,0,0,0);
- const c={id:code()+code(),code:code(),title:$('t').trim()||'Challenge',goal:$('g'),target:Math.max(1,+$('v')),stake,days:+$('d'),mode:$('m'),start:+start,creator:u.id,parts:{}};
- c.parts[u.id]={logs:{}};S.wallets[u.id]-=stake;S.challenges.unshift(c);log(`${u.name} created “${c.title}” (${eur(stake)} stake) · code ${c.code}`);save();toast('Challenge created · code '+c.code);go('ch',{id:c.id})}
-
-function joinCh(c){const u=me();if(c.parts[u.id])return;if(status(c)!=='UPCOMING')return toast('Challenge already started');
- if(S.wallets[u.id]<c.stake)return toast('Not enough credits');S.wallets[u.id]-=c.stake;c.parts[u.id]={logs:{}};log(`${u.name} joined “${c.title}” · pot now ${eur(c.stake*Object.keys(c.parts).length)}`);save();toast('Stake locked — you\'re in!')}
-function joinPrompt(){const k=(prompt('Invite code')||'').trim().toUpperCase();if(!k)return;const c=S.challenges.find(c=>c.code===k);if(!c)return toast('Code not found');joinCh(c);go('ch',{id:c.id})}
-
-function ch(){const c=S.challenges.find(c=>c.id===view.id);if(!c)return home();const u=me(),st=status(c),ids=Object.keys(c.parts),day=dayIdx(c),unit=GOALS[c.goal][1];
+function ch(){const c=S.challenges.find(c=>c.id===view.id);if(!c)return home();const u=S.me,ids=Object.keys(c.parts),unit=GOALS[c.goal][1],st=c.status;
  const pending=[];ids.forEach(id=>Object.entries(c.parts[id].logs).forEach(([d,l])=>{if(!l.ok&&id!==u.id)pending.push({id,d,l})}));
- const myLog=c.parts[u.id]?.logs[day];
+ const ok=id=>Object.values(c.parts[id].logs).filter(l=>l.ok&&l.v>=c.target).length;
+ const myLog=c.parts[u.id]?.logs[c.day];
+ const panel=u.admin?`<h2>Admin</h2><p class="muted" style="margin-bottom:14px">Skip time, auto-fill or settle from the admin panel.</p><button onclick="go('home')">Admin panel</button>`:
+ !c.parts[u.id]?(st==='UPCOMING'?`<h2>Join this pool</h2><p class="muted" style="margin-bottom:16px">Lock ${eur(c.stake)} from your wallet. Hit ${c.target.toLocaleString()} ${unit} every day for ${c.days} days.</p><button onclick="act({type:'join',id:'${c.id}'},'Stake locked — you\\'re in!')">Lock ${eur(c.stake)} & join</button>`:`<h2>Closed</h2><p class="muted">This challenge already started.</p>`):
+ st==='UPCOMING'?`<h2>Starts tomorrow</h2><p class="muted">Share code <b class="mono wallet">${c.code}</b> with friends so they can join.</p><button class="ghost" style="margin-top:14px" onclick="share('${c.code}')">Share invite</button>`:
+ st==='ACTIVE'?`<h2>Log day ${c.day}</h2>${myLog?`<p class="muted">Logged <b>${myLog.v.toLocaleString()} ${unit}</b> — ${myLog.ok?'<span style="color:var(--mint)">verified ✓</span>':'waiting for a friend to verify'}</p>`:
+ `<label>${GOALS[c.goal][0]}</label><input id="lv" type="number" inputmode="numeric" placeholder="${c.target}"><label>Proof (link or note)</label><input id="lp" placeholder="e.g. strava.app/activity/123"><button style="margin-top:14px" onclick="act({type:'log',id:'${c.id}',value:+$('lv').value,proof:$('lp').value},'Proof submitted — friends will verify')">Submit proof</button>`}`:
+ `<h2>Settled</h2><p class="muted">Payouts were credited to winners' wallets.</p>`;
  return `<section class="fade"><button class="ghost sm" onclick="go('home')">← Back</button>
  <div class="row between" style="margin:18px 0 22px;align-items:flex-end"><div><p class="tag">#${c.code} · ${GOALS[c.goal][0]} · ${c.mode==='WTA'?'Winners take all':'Split pot'}</p><h1 style="margin-top:8px">${esc(c.title)}</h1></div>
- <div style="text-align:right"><p class="tag">Pot</p><div class="big hl">${eur(c.stake*ids.length)}</div></div></div>
- <div class="grid g2"><div class="card"><div class="row between"><h2 style="margin:0">Leaderboard</h2><span class="chip ${st==='ACTIVE'?'c-act':st==='UPCOMING'?'c-up':'c-done'}">${st==='ACTIVE'?`Day ${day}/${c.days}`:st}</span></div>
- <table style="margin-top:12px"><tr><th>Player</th><th>Verified days</th><th></th></tr>${ids.sort((a,b)=>okDays(c,b)-okDays(c,a)).map(id=>{const k=okDays(c,id);return `<tr><td><div class="row">${av(U(id)).replace('class="av"','class="av s"')}<b>${U(id).name}</b></div></td><td style="width:45%"><div class="bar"><i style="width:${k/c.days*100}%"></i></div><span class="mono faint" style="font-size:11px">${k}/${c.days}</span></td><td class="mono" style="text-align:right">${c.settled?`<span style="color:${c.result[id]?'var(--mint)':'var(--pink)'}">${c.result[id]?'+'+eur(c.result[id]):'−'+eur(c.stake)}</span>`:''}</td></tr>`}).join('')}</table></div>
- <div class="card">${u.admin?`<h2>Admin</h2><p class="muted" style="margin-bottom:14px">Use the admin panel to fast-forward time and settle.</p><button onclick="go('home')">Open admin panel</button>`:
- !c.parts[u.id]?(st==='UPCOMING'?`<h2>Join this pool</h2><p class="muted" style="margin-bottom:16px">Lock ${eur(c.stake)} from your wallet. Hit ${c.target.toLocaleString()} ${unit} every day for ${c.days} days.</p><button onclick="joinCh(S.challenges.find(x=>x.id==='${c.id}'));render()">Lock ${eur(c.stake)} & join</button>`:`<h2>Closed</h2><p class="muted">This challenge already started.</p>`):
- st==='UPCOMING'?`<h2>Starts soon</h2><p class="muted">Share code <b class="mono wallet">${c.code}</b> with friends. Logging opens when the challenge starts (admin can fast-forward).</p>`:
- st==='ACTIVE'?`<h2>Log day ${day}</h2>${myLog?`<p class="muted">Logged <b>${myLog.v.toLocaleString()} ${unit}</b> — ${myLog.ok?'<span style="color:var(--mint)">verified ✓</span>':'waiting for a friend to verify'}</p>`:`<label>${GOALS[c.goal][0]}</label><input id="lv" type="number" placeholder="${c.target}"><label>Proof (link or note)</label><input id="lp" placeholder="e.g. strava.app/activity/123">
- <button style="margin-top:14px" onclick="addLog('${c.id}',${day})">Submit proof</button>`}`:`<h2>${c.settled?'Settled':'Ended'}</h2><p class="muted">${c.settled?'Payouts were credited to winners\' wallets.':'Waiting for settlement — admin can settle now.'}</p>`}
- ${pending.length&&c.parts[u.id]?`<h3 style="margin:22px 0 10px">Verify your friends</h3>${pending.map(p=>`<div class="row between" style="padding:8px 0;border-top:1px solid var(--stroke)"><span style="font-size:14px"><b>${U(p.id).name}</b> · day ${p.d} · ${p.l.v.toLocaleString()} ${unit}${p.l.v<c.target?' <span style="color:var(--pink)">(below target)</span>':''}<br><span class="faint" style="font-size:12px">${esc(p.l.p||'no proof attached')}</span></span><span class="row"><button class="sm" onclick="verify('${c.id}','${p.id}',${p.d},1)">Approve</button><button class="sm ghost" onclick="verify('${c.id}','${p.id}',${p.d},0)">Reject</button></span></div>`).join('')}`:''}</div></div></section>`}
+ <div><p class="tag">Pot</p><div class="big hl">${eur(c.stake*ids.length)}</div></div></div>
+ <div class="grid g2"><div class="card"><div class="row between"><h2 style="margin:0">Leaderboard</h2><span class="chip ${st==='ACTIVE'?'c-act':st==='UPCOMING'?'c-up':'c-done'}">${st==='ACTIVE'?`Day ${c.day}/${c.days}`:st}</span></div>
+ <table style="margin-top:12px"><tr><th>Player</th><th>Verified</th><th></th></tr>${ids.sort((a,b)=>ok(b)-ok(a)).map(id=>`<tr><td><div class="row" style="flex-wrap:nowrap">${av(id,1)}<b>${esc(U(id).name)}</b></div></td><td style="width:42%"><div class="bar"><i style="width:${ok(id)/c.days*100}%"></i></div><span class="mono faint" style="font-size:11px">${ok(id)}/${c.days} days</span></td><td class="mono" style="text-align:right">${c.settled?`<span style="color:${c.result[id]?'var(--mint)':'var(--pink)'}">${c.result[id]?'+'+eur(c.result[id]):'−'+eur(c.stake)}</span>`:''}</td></tr>`).join('')}</table></div>
+ <div class="card">${panel}
+ ${pending.length&&c.parts[u.id]?`<h3 style="margin:22px 0 10px">Verify your friends</h3>${pending.map(p=>`<div class="row between vrow"><span style="font-size:14px"><b>${esc(U(p.id).name)}</b> · day ${p.d} · ${p.l.v.toLocaleString()} ${unit}${p.l.v<c.target?' <span style="color:var(--pink)">(below target)</span>':''}<br><span class="faint" style="font-size:12px;word-break:break-all">${esc(p.l.p||'no proof attached')}</span></span><span class="row"><button class="sm" onclick="act({type:'verify',id:'${c.id}',uid:'${p.id}',day:${p.d},ok:1})">Approve</button><button class="sm ghost" onclick="act({type:'verify',id:'${c.id}',uid:'${p.id}',day:${p.d},ok:0})">Reject</button></span></div>`).join('')}`:''}</div></div></section>`}
+function share(code){const t=`Join my LockedIn challenge with code ${code}: ${location.href.split('#')[0]}`;navigator.share?navigator.share({text:t}).catch(()=>{}):navigator.clipboard.writeText(t).then(()=>toast('Invite copied'))}
 
-function addLog(cid,day){const c=S.challenges.find(x=>x.id===cid),v=+document.getElementById('lv').value;if(!v)return toast('Enter a value');
- c.parts[S.me].logs[day]={v,p:document.getElementById('lp').value,ok:false};log(`${me().name} logged ${v.toLocaleString()} ${GOALS[c.goal][1]} in “${c.title}” (day ${day})`);save();toast('Proof submitted — friends will verify')}
-function verify(cid,uid,d,ok){const c=S.challenges.find(x=>x.id===cid);if(ok){c.parts[uid].logs[d].ok=true;log(`${me().name} verified ${U(uid).name}'s day ${d}`)}else{delete c.parts[uid].logs[d];log(`${me().name} rejected ${U(uid).name}'s day ${d} proof`)}save()}
-
-function admin(){const live=S.challenges.filter(c=>!c.settled);
+function admin(){const players=S.users.filter(u=>!u.admin);
  return `<section class="fade"><p class="tag">Control room</p><h1 style="margin:8px 0 22px">Admin <span class="hl">panel</span></h1>
- <div class="grid g2"><div class="card"><h2>Demo controls</h2><p class="muted" style="margin-bottom:16px">Move the demo clock to start challenges and reach end dates instantly.</p>
- <div class="row"><button onclick="S.clock++;log('Admin skipped 1 day');save()">+1 day</button><button class="ghost" onclick="S.clock+=7;log('Admin skipped 7 days');save()">+7 days</button><button class="ghost" onclick="autoFill()">Auto-fill demo logs</button></div>
- <div class="row" style="margin-top:22px"><button class="danger" onclick="if(confirm('Reset everything? Wallets back to €30, challenges wiped.')){S=fresh();S.me='admin';save();toast('Demo reset')}">Reset demo</button><button class="ghost" onclick="USERS.filter(u=>!u.admin).forEach(u=>S.wallets[u.id]=30);log('Admin reset wallets to €30');save()">Reset wallets only</button></div></div>
- <div class="card"><h2>Wallets</h2><table>${USERS.filter(u=>!u.admin).map(u=>`<tr><td><b>${u.name}</b></td><td class="mono wallet">${eur(S.wallets[u.id])}</td><td style="text-align:right"><button class="sm ghost" onclick="S.wallets['${u.id}']+=10;save()">+€10</button></td></tr>`).join('')}</table></div></div>
- <h2 style="margin-top:28px">Challenges</h2><div class="card"><table><tr><th>Challenge</th><th>Status</th><th>Pot</th><th></th></tr>${S.challenges.map(c=>`<tr><td><a style="color:var(--text);cursor:pointer" onclick="go('ch',{id:'${c.id}'})">${esc(c.title)}</a> <span class="faint mono">#${c.code}</span></td><td><span class="chip ${status(c)==='COMPLETED'?'c-done':'c-act'}">${status(c)}</span></td><td class="mono">${eur(c.stake*Object.keys(c.parts).length)}</td><td style="text-align:right">${c.settled?'':`<button class="sm" onclick="settleNow('${c.id}')">Settle now</button>`}</td></tr>`).join('')||'<tr><td class="muted">No challenges</td></tr>'}</table></div>
- <h2 style="margin-top:28px">Activity</h2><div class="card feed">${S.feed.slice(0,12).map(f=>`<div>${esc(f.m)}</div>`).join('')}</div></section>`}
-function settleNow(id){settle(S.challenges.find(c=>c.id===id));save();toast('Settled · payouts credited')}
-// fill every day with verified logs; first player in each challenge "misses" one day so the demo shows a split
-function autoFill(){S.challenges.filter(c=>!c.settled).forEach(c=>{const ids=Object.keys(c.parts);ids.forEach((id,i)=>{for(let d=1;d<=c.days;d++){if(i===ids.length-1&&ids.length>1&&d===1)continue;c.parts[id].logs[d]??={v:c.target+Math.round(c.target*.1),p:'auto demo log',ok:true}}})});log('Admin auto-filled demo logs');save();toast('Logs filled')}
+ <div class="grid g2"><div class="card"><h2>Demo controls</h2><p class="muted" style="margin-bottom:16px">Move the shared demo clock to start challenges and reach end dates instantly.</p>
+ <div class="row"><button onclick="act({type:'skip',days:1},'Skipped 1 day')">+1 day</button><button class="ghost" onclick="act({type:'skip',days:7},'Skipped 7 days')">+7 days</button><button class="ghost" onclick="act({type:'autofill'},'Logs filled')">Auto-fill logs</button></div>
+ <div class="row" style="margin-top:22px"><button class="danger" onclick="confirm('Reset everything for all players? Wallets back to €30, challenges wiped.')&&act({type:'reset'},'Demo reset')">Reset demo</button><button class="ghost" onclick="act({type:'wallets'},'Wallets reset')">Reset wallets only</button></div></div>
+ <div class="card"><h2>Wallets</h2><table>${players.map(u=>`<tr><td><div class="row" style="flex-wrap:nowrap">${av(u.id,1)}<b>${esc(u.name)}</b></div></td><td class="mono wallet">${eur(S.wallets[u.id])}</td><td style="text-align:right"><button class="sm ghost" onclick="act({type:'credit',uid:'${u.id}'})">+€10</button></td></tr>`).join('')}</table></div></div>
+ <h2 style="margin-top:28px">Challenges</h2><div class="card scroll"><table><tr><th>Challenge</th><th>Status</th><th>Pot</th><th></th></tr>${S.challenges.map(c=>`<tr><td><a style="color:var(--text);cursor:pointer" onclick="go('ch',{id:'${c.id}'})">${esc(c.title)}</a> <span class="faint mono">#${c.code}</span></td><td><span class="chip ${c.status==='COMPLETED'?'c-done':'c-act'}">${c.status}</span></td><td class="mono">${eur(c.stake*Object.keys(c.parts).length)}</td><td style="text-align:right">${c.settled?'':`<button class="sm" onclick="act({type:'settle',id:'${c.id}'},'Settled · payouts credited')">Settle</button>`}</td></tr>`).join('')||'<tr><td class="muted">No challenges yet</td></tr>'}</table></div>
+ <h2 style="margin-top:28px">Activity</h2>${feed(12)}</section>`}
 
-function render(){header();const a=document.getElementById('app');if(!S.me){a.innerHTML=login();return}
- a.innerHTML=view.p==='new'?newCh():view.p==='ch'?ch():home();
- // auto-settle ended challenges
- const due=S.challenges.filter(c=>status(c)==='ENDED');if(due.length){due.forEach(settle);localStorage.setItem(KEY,JSON.stringify(S));setTimeout(render,0)}}
-render();
+function render(){header();const a=$('app');
+ if(!S){a.innerHTML=login();return}
+ const typing=document.activeElement&&['INPUT','SELECT'].includes(document.activeElement.tagName);
+ if(typing&&view.p==='new')return;
+ a.innerHTML=view.p==='new'?newCh():view.p==='ch'?ch():home()}
+
+(async()=>{try{API=(await (await fetch('config.json?'+Date.now())).json()).api}catch(e){}
+ if(!API)return offline({message:'No server configured'});
+ if(tok)await refresh();else render();
+ // live sync so friends on other phones see updates
+ setInterval(()=>{if(tok&&!busy&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))refresh()},4000)})();
 </script>
 </body>
 </html>
