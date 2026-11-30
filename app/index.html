@@ -60,11 +60,12 @@ label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px;font-fam
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120px);background:var(--lime);color:#08120a;font-weight:700;padding:12px 20px;border-radius:14px;transition:transform .4s var(--ease);z-index:120}
 #toast.on{transform:translateX(-50%) translateY(0)}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:10px 6px;text-align:left;border-bottom:1px solid var(--stroke)}th{font:600 11px 'JetBrains Mono';color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
+.still .fade{animation:none}
 .fade{animation:fade .45s var(--ease)}@keyframes fade{from{opacity:0;transform:translateY(12px)}}
 .g2{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
 .three{grid-template-columns:1fr 1fr 1fr;gap:10px}.login{max-width:440px;margin:4vh auto 0}.vrow{padding:10px 0;border-top:1px solid var(--stroke)}.scroll{overflow-x:auto}
 .big{font-size:clamp(24px,6vw,34px)}.stats .big{margin-top:8px}
-@media(max-width:640px){.wrap{padding:16px 14px 60px}header{margin-bottom:20px}.brand{font-size:13px}.pill{padding:6px 10px;font-size:12px}.card{padding:16px;border-radius:18px}
+@media(max-width:640px){.orb{animation:none;filter:blur(70px)}.card{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(20,26,22,.82)}.wrap{padding:16px 14px 60px}header{margin-bottom:20px}.brand{font-size:13px}.pill{padding:6px 10px;font-size:12px}.card{padding:16px;border-radius:18px}
  .three{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr);gap:8px}.stats .card{padding:12px}.stats .big{font-size:17px}.stats .tag{font-size:9px}
  h2{font-size:17px}button{padding:13px 16px}.row>button{flex:1}td,th{padding:8px 4px}input,select{font-size:16px}}
 </style>
@@ -83,15 +84,16 @@ const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const U=id=>S.users.find(u=>u.id===id)||{id,name:id};
 const av=(id,sm)=>`<div class="av${sm?' s':''}" style="background:${COLORS[id]||COLORS.admin}">${esc(U(id).name[0])}</div>`;
 const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2400)};
-const go=(p,x={})=>{view={p,...x};render();scrollTo(0,0)};
+const go=(p,x={})=>{view={p,...x};anim=true;render();scrollTo(0,0)};
 
 async function req(path,body){
  const r=await fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(tok?{Authorization:'Bearer '+tok}:{})},body:body?JSON.stringify(body):undefined});
  const j=await r.json().catch(()=>({error:'Server error'}));
  if(r.status===401&&path!=='/login'){tok=null;localStorage.removeItem('li_tok');S=null;render();throw new Error(j.error)}
  if(!r.ok)throw new Error(j.error||'Request failed');return j}
-async function refresh(){try{S=await req('/state');render()}catch(e){if(tok)offline(e)}}
-async function act(a,msg){if(busy)return;busy=true;try{const j=await req('/a',a);S=j.state;if(msg)toast(msg);render();return j.result}catch(e){toast(e.message)}finally{busy=false}}
+let lastJ='',anim=true;
+async function refresh(poll){try{const n=await req('/state'),j=JSON.stringify({...n,now:0});if(poll&&j===lastJ)return;lastJ=j;S=n;anim=!poll;render()}catch(e){if(tok)offline(e)}}
+async function act(a,msg){if(busy)return;busy=true;try{const j=await req('/a',a);S=j.state;lastJ=JSON.stringify({...S,now:0});anim=false;if(msg)toast(msg);render();return j.result}catch(e){toast(e.message)}finally{busy=false}}
 function offline(e){$('app').innerHTML=`<div class="card fade"><h2>Can't reach the server</h2><p class="muted">${esc(e.message||'')} — the demo server may be offline. Try again in a minute.</p><button style="margin-top:14px" onclick="location.reload()">Retry</button></div>`}
 
 async function doLogin(ev){ev.preventDefault();const b=$('lb');b.disabled=true;
@@ -173,13 +175,13 @@ function render(){header();const a=$('app');
  if(!S){a.innerHTML=login();return}
  const typing=document.activeElement&&['INPUT','SELECT'].includes(document.activeElement.tagName);
  if(typing&&view.p==='new')return;
- a.innerHTML=view.p==='new'?newCh():view.p==='ch'?ch():home()}
+ a.classList.toggle('still',!anim);a.innerHTML=view.p==='new'?newCh():view.p==='ch'?ch():home();anim=false}
 
 (async()=>{try{API=(await (await fetch('config.json?'+Date.now())).json()).api}catch(e){}
  if(!API)return offline({message:'No server configured'});
  if(tok)await refresh();else render();
  // live sync so friends on other phones see updates
- setInterval(()=>{if(tok&&!busy&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))refresh()},4000)})();
+ setInterval(()=>{if(tok&&!busy&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))refresh(true)},4000)})();
 </script>
 </body>
 </html>
